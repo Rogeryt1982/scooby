@@ -1,0 +1,858 @@
+name: Gerar APK do Scooby
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Baixar o repositorio
+        uses: actions/checkout@v4
+
+      - name: Criar os arquivos do app
+        run: |
+          cat > settings.gradle.kts <<'SCOOBY_FIM_DO_ARQUIVO'
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+
+          rootProject.name = "Scooby"
+          include(":app")
+          SCOOBY_FIM_DO_ARQUIVO
+          cat > build.gradle.kts <<'SCOOBY_FIM_DO_ARQUIVO'
+          plugins {
+              id("com.android.application") version "8.5.2" apply false
+              id("org.jetbrains.kotlin.android") version "1.9.24" apply false
+          }
+          SCOOBY_FIM_DO_ARQUIVO
+          cat > gradle.properties <<'SCOOBY_FIM_DO_ARQUIVO'
+          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+          android.useAndroidX=true
+          android.nonTransitiveRClass=true
+          kotlin.code.style=official
+          SCOOBY_FIM_DO_ARQUIVO
+          mkdir -p app
+          cat > app/build.gradle.kts <<'SCOOBY_FIM_DO_ARQUIVO'
+          plugins {
+              id("com.android.application")
+              id("org.jetbrains.kotlin.android")
+          }
+
+          android {
+              namespace = "com.roger.scooby"
+              compileSdk = 34
+
+              defaultConfig {
+                  applicationId = "com.roger.scooby"
+                  minSdk = 30
+                  targetSdk = 34
+                  versionCode = 1
+                  versionName = "0.1"
+              }
+
+              buildTypes {
+                  release {
+                      isMinifyEnabled = false
+                  }
+              }
+
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+
+              kotlinOptions {
+                  jvmTarget = "17"
+              }
+          }
+
+          dependencies {
+              implementation("androidx.core:core-ktx:1.13.1")
+              implementation("androidx.appcompat:appcompat:1.7.0")
+          }
+          SCOOBY_FIM_DO_ARQUIVO
+          mkdir -p app/src/main
+          cat > app/src/main/AndroidManifest.xml <<'SCOOBY_FIM_DO_ARQUIVO'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+              <uses-permission android:name="android.permission.RECORD_AUDIO" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+              <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+              <uses-permission android:name="android.permission.SEND_SMS" />
+              <uses-permission android:name="android.permission.READ_CONTACTS" />
+              <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+              <uses-permission
+                  android:name="android.permission.BLUETOOTH"
+                  android:maxSdkVersion="30" />
+              <uses-permission
+                  android:name="android.permission.BLUETOOTH_ADMIN"
+                  android:maxSdkVersion="30" />
+              <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+
+              <uses-feature
+                  android:name="android.hardware.telephony"
+                  android:required="false" />
+
+              <queries>
+                  <intent>
+                      <action android:name="android.intent.action.MAIN" />
+                      <category android:name="android.intent.category.LAUNCHER" />
+                  </intent>
+                  <intent>
+                      <action android:name="android.speech.RecognitionService" />
+                  </intent>
+                  <intent>
+                      <action android:name="android.intent.action.TTS_SERVICE" />
+                  </intent>
+              </queries>
+
+              <application
+                  android:allowBackup="true"
+                  android:label="Scooby"
+                  android:theme="@style/Theme.Scooby">
+
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+
+                  <service
+                      android:name=".ScoobyService"
+                      android:exported="false"
+                      android:foregroundServiceType="microphone" />
+              </application>
+          </manifest>
+          SCOOBY_FIM_DO_ARQUIVO
+          mkdir -p app/src/main/res/values
+          cat > app/src/main/res/values/themes.xml <<'SCOOBY_FIM_DO_ARQUIVO'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <style name="Theme.Scooby" parent="Theme.AppCompat.DayNight.NoActionBar" />
+          </resources>
+          SCOOBY_FIM_DO_ARQUIVO
+          mkdir -p app/src/main/res/layout
+          cat > app/src/main/res/layout/activity_main.xml <<'SCOOBY_FIM_DO_ARQUIVO'
+          <?xml version="1.0" encoding="utf-8"?>
+          <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+              android:layout_width="match_parent"
+              android:layout_height="match_parent"
+              android:orientation="vertical"
+              android:padding="20dp">
+
+              <TextView
+                  android:layout_width="wrap_content"
+                  android:layout_height="wrap_content"
+                  android:text="Scooby"
+                  android:textSize="30sp"
+                  android:textStyle="bold" />
+
+              <TextView
+                  android:id="@+id/status"
+                  android:layout_width="match_parent"
+                  android:layout_height="wrap_content"
+                  android:layout_marginTop="8dp"
+                  android:textSize="16sp" />
+
+              <Button
+                  android:id="@+id/toggle"
+                  android:layout_width="match_parent"
+                  android:layout_height="wrap_content"
+                  android:layout_marginTop="16dp" />
+
+              <Button
+                  android:id="@+id/overlayButton"
+                  android:layout_width="match_parent"
+                  android:layout_height="wrap_content"
+                  android:text="Permitir abrir telas em segundo plano" />
+
+              <TextView
+                  android:layout_width="match_parent"
+                  android:layout_height="wrap_content"
+                  android:layout_marginTop="16dp"
+                  android:text="Exemplos de comando:\n• Scooby, que horas são?\n• Scooby, liga o Bluetooth\n• Scooby, abre o WhatsApp\n• Scooby, manda mensagem para Maria dizendo estou chegando\n• Scooby, desliga (desliga o assistente)"
+                  android:textSize="14sp" />
+
+              <ScrollView
+                  android:layout_width="match_parent"
+                  android:layout_height="0dp"
+                  android:layout_marginTop="16dp"
+                  android:layout_weight="1">
+
+                  <TextView
+                      android:id="@+id/log"
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:textSize="14sp" />
+              </ScrollView>
+          </LinearLayout>
+          SCOOBY_FIM_DO_ARQUIVO
+          mkdir -p app/src/main/java/com/roger/scooby
+          cat > app/src/main/java/com/roger/scooby/ScoobyLog.kt <<'SCOOBY_FIM_DO_ARQUIVO'
+          package com.roger.scooby
+
+          /** Guarda as últimas linhas do que o Scooby ouviu e respondeu, para mostrar na tela. */
+          object ScoobyLog {
+              private val lines = ArrayDeque<String>()
+
+              /** A tela se registra aqui para ser avisada quando chegar uma linha nova. */
+              var listener: (() -> Unit)? = null
+
+              fun add(message: String) {
+                  lines.addLast(message)
+                  while (lines.size > 50) lines.removeFirst()
+                  listener?.invoke()
+              }
+
+              fun text(): String = lines.joinToString("\n")
+          }
+          SCOOBY_FIM_DO_ARQUIVO
+          mkdir -p app/src/main/java/com/roger/scooby
+          cat > app/src/main/java/com/roger/scooby/MainActivity.kt <<'SCOOBY_FIM_DO_ARQUIVO'
+          package com.roger.scooby
+
+          import android.Manifest
+          import android.content.Intent
+          import android.content.pm.PackageManager
+          import android.net.Uri
+          import android.os.Build
+          import android.os.Bundle
+          import android.provider.Settings
+          import android.widget.Button
+          import android.widget.TextView
+          import android.widget.Toast
+          import androidx.activity.result.contract.ActivityResultContracts
+          import androidx.appcompat.app.AppCompatActivity
+          import androidx.core.content.ContextCompat
+
+          class MainActivity : AppCompatActivity() {
+
+              private lateinit var status: TextView
+              private lateinit var toggle: Button
+              private lateinit var overlayButton: Button
+              private lateinit var logView: TextView
+
+              private val askPermissions =
+                  registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+                      if (hasPermission(Manifest.permission.RECORD_AUDIO)) {
+                          startScooby()
+                      } else {
+                          Toast.makeText(
+                              this,
+                              "Sem a permissão do microfone o Scooby não consegue ouvir.",
+                              Toast.LENGTH_LONG
+                          ).show()
+                      }
+                  }
+
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  setContentView(R.layout.activity_main)
+
+                  status = findViewById(R.id.status)
+                  toggle = findViewById(R.id.toggle)
+                  overlayButton = findViewById(R.id.overlayButton)
+                  logView = findViewById(R.id.log)
+
+                  toggle.setOnClickListener {
+                      if (ScoobyService.running) {
+                          stopService(Intent(this, ScoobyService::class.java))
+                      } else {
+                          askPermissionsAndStart()
+                      }
+                  }
+
+                  overlayButton.setOnClickListener {
+                      startActivity(
+                          Intent(
+                              Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                              Uri.parse("package:$packageName")
+                          )
+                      )
+                  }
+              }
+
+              override fun onStart() {
+                  super.onStart()
+                  ScoobyLog.listener = { refresh() }
+                  refresh()
+              }
+
+              override fun onStop() {
+                  ScoobyLog.listener = null
+                  super.onStop()
+              }
+
+              private fun refresh() {
+                  val on = ScoobyService.running
+                  toggle.text = if (on) "Desligar Scooby" else "Ligar Scooby"
+                  status.text = if (on) {
+                      "Scooby está ouvindo. Diga \"Scooby\" e o comando."
+                  } else {
+                      "Scooby está desligado."
+                  }
+                  overlayButton.text = if (Settings.canDrawOverlays(this)) {
+                      "Abrir telas em segundo plano: permitido"
+                  } else {
+                      "Permitir abrir telas em segundo plano"
+                  }
+                  logView.text = ScoobyLog.text()
+              }
+
+              private fun askPermissionsAndStart() {
+                  val needed = buildList {
+                      add(Manifest.permission.RECORD_AUDIO)
+                      add(Manifest.permission.SEND_SMS)
+                      add(Manifest.permission.READ_CONTACTS)
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                          add(Manifest.permission.BLUETOOTH_CONNECT)
+                      }
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                          add(Manifest.permission.POST_NOTIFICATIONS)
+                      }
+                  }.filter { !hasPermission(it) }
+
+                  if (needed.isEmpty()) {
+                      startScooby()
+                  } else {
+                      askPermissions.launch(needed.toTypedArray())
+                  }
+              }
+
+              private fun startScooby() {
+                  ContextCompat.startForegroundService(this, Intent(this, ScoobyService::class.java))
+              }
+
+              private fun hasPermission(permission: String) =
+                  ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
+          }
+          SCOOBY_FIM_DO_ARQUIVO
+          mkdir -p app/src/main/java/com/roger/scooby
+          cat > app/src/main/java/com/roger/scooby/CommandHandler.kt <<'SCOOBY_FIM_DO_ARQUIVO'
+          package com.roger.scooby
+
+          import android.Manifest
+          import android.bluetooth.BluetoothAdapter
+          import android.bluetooth.BluetoothManager
+          import android.content.Context
+          import android.content.Intent
+          import android.content.pm.PackageManager
+          import android.os.Build
+          import android.provider.ContactsContract
+          import android.provider.Settings
+          import android.telephony.SmsManager
+          import androidx.core.content.ContextCompat
+          import java.text.Normalizer
+          import java.util.Calendar
+
+          /**
+           * Recebe o texto do comando (já sem a palavra "Scooby") e executa a ação.
+           * [say] é usado para o Scooby responder em voz alta.
+           */
+          class CommandHandler(
+              private val context: Context,
+              private val say: (String) -> Unit
+          ) {
+
+              private val smsVerb = Regex("\\b(mande|manda|envie|envia|enviar|mandar)\\b.*\\b(mensagem|sms)\\b")
+              private val smsFull = Regex(
+                  "(?:mande|manda|envie|envia|enviar|mandar)\\s+(?:uma\\s+)?(?:mensagem|sms)\\s+" +
+                      "(?:para|pra)\\s+(?:o\\s+|a\\s+)?(.+?)\\s+(?:dizendo|falando|escrevendo)\\s+(.+)"
+              )
+              private val openApp = Regex("^(abre|abra|abrir)\\b")
+
+              fun handle(command: String) {
+                  val lower = command.lowercase().trim()
+                  val plain = normalize(lower)
+
+                  when {
+                      plain.contains("bluetooth") -> handleBluetooth(plain)
+                      smsVerb.containsMatchIn(plain) -> handleSms(lower)
+                      openApp.containsMatchIn(plain) -> handleOpenApp(plain)
+                      plain.contains("que horas") -> handleTime()
+                      else -> say("Não entendi o comando.")
+                  }
+              }
+
+              // ---------- Bluetooth ----------
+
+              private fun handleBluetooth(plain: String) {
+                  val turnOff = plain.contains("desliga") || plain.contains("desativa")
+                  val manager = context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
+                  val adapter = manager.adapter
+                  if (adapter == null) {
+                      say("Este celular não tem Bluetooth.")
+                      return
+                  }
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !hasPermission(Manifest.permission.BLUETOOTH_CONNECT)) {
+                      say("Preciso da permissão de Bluetooth.")
+                      return
+                  }
+
+                  if (turnOff) {
+                      if (!adapter.isEnabled) {
+                          say("O Bluetooth já está desligado.")
+                      } else if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                          @Suppress("DEPRECATION")
+                          adapter.disable()
+                          say("Bluetooth desligado.")
+                      } else {
+                          // Do Android 13 em diante, apps não podem desligar o Bluetooth sozinhos.
+                          openScreen(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+                          say("Abri os ajustes de Bluetooth para você desligar.")
+                      }
+                  } else {
+                      if (adapter.isEnabled) {
+                          say("O Bluetooth já está ligado.")
+                      } else if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                          @Suppress("DEPRECATION")
+                          adapter.enable()
+                          say("Ligando o Bluetooth. Se o carro já estiver pareado, ele conecta sozinho.")
+                      } else {
+                          // Do Android 13 em diante, o sistema pede a confirmação do usuário.
+                          openScreen(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
+                          say("Confirme na tela para ligar o Bluetooth.")
+                      }
+                  }
+              }
+
+              // ---------- Mensagem (SMS) ----------
+
+              private fun handleSms(lower: String) {
+                  val match = smsFull.find(lower)
+                  if (match == null) {
+                      say("Diga: manda mensagem para fulano dizendo o texto.")
+                      return
+                  }
+                  val name = match.groupValues[1].trim()
+                  val body = match.groupValues[2].trim().removePrefix("que ").trim()
+
+                  if (!hasPermission(Manifest.permission.SEND_SMS) || !hasPermission(Manifest.permission.READ_CONTACTS)) {
+                      say("Preciso das permissões de mensagem e contatos.")
+                      return
+                  }
+
+                  val number = findNumber(name)
+                  if (number == null) {
+                      say("Não achei $name nos contatos.")
+                      return
+                  }
+
+                  try {
+                      val sms = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                          context.getSystemService(SmsManager::class.java)
+                      } else {
+                          @Suppress("DEPRECATION")
+                          SmsManager.getDefault()
+                      }
+                      sms.sendMultipartTextMessage(number, null, sms.divideMessage(body), null, null)
+                      say("Mensagem enviada para $name.")
+                  } catch (e: Exception) {
+                      say("Não consegui enviar a mensagem.")
+                  }
+              }
+
+              private fun findNumber(spokenName: String): String? {
+                  val target = normalize(spokenName)
+                  val cursor = context.contentResolver.query(
+                      ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                      arrayOf(
+                          ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                          ContactsContract.CommonDataKinds.Phone.NUMBER
+                      ),
+                      null, null, null
+                  ) ?: return null
+
+                  cursor.use {
+                      var partial: String? = null
+                      while (it.moveToNext()) {
+                          val displayName = normalize(it.getString(0) ?: continue)
+                          val number = it.getString(1) ?: continue
+                          if (displayName == target) return number
+                          if (partial == null && displayName.contains(target)) partial = number
+                      }
+                      return partial
+                  }
+              }
+
+              // ---------- Abrir apps ----------
+
+              private fun handleOpenApp(plain: String) {
+                  val wanted = plain.replace(Regex("^(abre|abra|abrir)\\s+(o\\s+|a\\s+)?"), "").trim()
+                  if (wanted.isEmpty()) {
+                      say("Qual app você quer abrir?")
+                      return
+                  }
+
+                  val pm = context.packageManager
+                  val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                  @Suppress("DEPRECATION")
+                  val apps = pm.queryIntentActivities(launcher, 0)
+                  val app = apps.firstOrNull { normalize(it.loadLabel(pm).toString()) == wanted }
+                      ?: apps.firstOrNull { normalize(it.loadLabel(pm).toString()).contains(wanted) }
+
+                  val launch = app?.let { pm.getLaunchIntentForPackage(it.activityInfo.packageName) }
+                  if (app == null || launch == null) {
+                      say("Não achei o app $wanted.")
+                      return
+                  }
+                  openScreen(launch)
+                  say("Abrindo ${app.loadLabel(pm)}.")
+              }
+
+              // ---------- Hora ----------
+
+              private fun handleTime() {
+                  val now = Calendar.getInstance()
+                  val hour = now.get(Calendar.HOUR_OF_DAY)
+                  val minute = now.get(Calendar.MINUTE)
+                  val hourText = if (hour == 1) "Agora é 1 hora" else "Agora são $hour horas"
+                  val minuteText = when (minute) {
+                      0 -> ""
+                      1 -> " e 1 minuto"
+                      else -> " e $minute minutos"
+                  }
+                  say("$hourText$minuteText.")
+              }
+
+              // ---------- Utilidades ----------
+
+              /** Abre uma tela. Em segundo plano, o Android só deixa se o app tiver a permissão de sobrepor telas. */
+              private fun openScreen(intent: Intent) {
+                  intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                  try {
+                      context.startActivity(intent)
+                  } catch (e: Exception) {
+                      say("Não consegui abrir a tela.")
+                  }
+              }
+
+              private fun hasPermission(permission: String) =
+                  ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+
+              /** Minúsculas e sem acentos, para comparar o que foi falado com nomes de contatos e apps. */
+              private fun normalize(text: String): String =
+                  Normalizer.normalize(text, Normalizer.Form.NFD)
+                      .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
+                      .lowercase()
+          }
+          SCOOBY_FIM_DO_ARQUIVO
+          mkdir -p app/src/main/java/com/roger/scooby
+          cat > app/src/main/java/com/roger/scooby/ScoobyService.kt <<'SCOOBY_FIM_DO_ARQUIVO'
+          package com.roger.scooby
+
+          import android.app.Notification
+          import android.app.NotificationChannel
+          import android.app.NotificationManager
+          import android.app.PendingIntent
+          import android.app.Service
+          import android.content.Intent
+          import android.content.pm.ServiceInfo
+          import android.os.Bundle
+          import android.os.Handler
+          import android.os.IBinder
+          import android.os.Looper
+          import android.speech.RecognitionListener
+          import android.speech.RecognizerIntent
+          import android.speech.SpeechRecognizer
+          import android.speech.tts.TextToSpeech
+          import android.speech.tts.UtteranceProgressListener
+          import androidx.core.app.NotificationCompat
+          import androidx.core.app.ServiceCompat
+          import java.util.Locale
+
+          /**
+           * Serviço que fica sempre ligado (com a notificação fixa), ouvindo o microfone.
+           * Quando escuta "Scooby", executa o comando que vem depois.
+           */
+          class ScoobyService : Service() {
+
+              private val handler = Handler(Looper.getMainLooper())
+              private var recognizer: SpeechRecognizer? = null
+              private var tts: TextToSpeech? = null
+              private var ttsReady = false
+              private var speaking = false
+              private var awaitingCommand = false
+              private lateinit var commands: CommandHandler
+
+              private val wakeWord = Regex("\\b(scooby|scoobie|scoobi|scubi|escubi|scuby)\\b")
+              private val stopCommand = Regex("^(tchau|encerrar|desligar|desliga|pode parar)\\s*(o\\s+)?(scooby)?$")
+
+              private val listenRunnable = Runnable { startListening() }
+              private val speakWatchdog = Runnable {
+                  speaking = false
+                  scheduleListen(0)
+              }
+
+              override fun onBind(intent: Intent?): IBinder? = null
+
+              override fun onCreate() {
+                  super.onCreate()
+                  running = true
+                  createChannel()
+                  ServiceCompat.startForeground(
+                      this,
+                      NOTIFICATION_ID,
+                      buildNotification(),
+                      ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                  )
+
+                  commands = CommandHandler(this) { speak(it) }
+
+                  tts = TextToSpeech(this) { status ->
+                      if (status == TextToSpeech.SUCCESS) {
+                          tts?.language = Locale("pt", "BR")
+                          tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                              override fun onStart(utteranceId: String?) {}
+                              override fun onDone(utteranceId: String?) {
+                                  handler.post { finishedSpeaking() }
+                              }
+
+                              @Deprecated("Deprecated in Java")
+                              override fun onError(utteranceId: String?) {
+                                  handler.post { finishedSpeaking() }
+                              }
+                          })
+                          ttsReady = true
+                          speak("Scooby ligado.")
+                      } else {
+                          ScoobyLog.add("A voz de resposta não está disponível neste celular.")
+                      }
+                  }
+
+                  ScoobyLog.add("Scooby ligado.")
+                  scheduleListen(800)
+              }
+
+              override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+                  if (intent?.action == ACTION_STOP) {
+                      stopSelf()
+                  }
+                  // Se o sistema matar o serviço, ele não volta sozinho (o Android 12+ não deixa
+                  // iniciar um serviço de microfone em segundo plano). Ligue de novo pelo app.
+                  return START_NOT_STICKY
+              }
+
+              override fun onDestroy() {
+                  running = false
+                  handler.removeCallbacksAndMessages(null)
+                  recognizer?.destroy()
+                  recognizer = null
+                  tts?.shutdown()
+                  tts = null
+                  ScoobyLog.add("Scooby desligado.")
+                  super.onDestroy()
+              }
+
+              // ---------- Fala (resposta em voz alta) ----------
+
+              private fun speak(text: String) {
+                  ScoobyLog.add("Scooby: $text")
+                  if (!ttsReady) return
+                  speaking = true
+                  recognizer?.cancel()
+                  handler.removeCallbacks(speakWatchdog)
+                  handler.postDelayed(speakWatchdog, 20_000)
+                  tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "scooby")
+              }
+
+              private fun finishedSpeaking() {
+                  handler.removeCallbacks(speakWatchdog)
+                  speaking = false
+                  scheduleListen(300)
+              }
+
+              // ---------- Escuta ----------
+
+              private fun scheduleListen(delayMs: Long) {
+                  handler.removeCallbacks(listenRunnable)
+                  handler.postDelayed(listenRunnable, delayMs)
+              }
+
+              private fun startListening() {
+                  if (!running || speaking) return
+
+                  if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+                      ScoobyLog.add("O reconhecimento de voz não está disponível neste celular.")
+                      return
+                  }
+
+                  val r = recognizer ?: SpeechRecognizer.createSpeechRecognizer(this).also {
+                      it.setRecognitionListener(listener)
+                      recognizer = it
+                  }
+
+                  val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                      putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                      putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR")
+                      putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+                      putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                      putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
+                  }
+
+                  try {
+                      r.startListening(intent)
+                  } catch (e: Exception) {
+                      scheduleListen(1500)
+                  }
+              }
+
+              private val listener = object : RecognitionListener {
+                  override fun onReadyForSpeech(params: Bundle?) {}
+                  override fun onBeginningOfSpeech() {}
+                  override fun onRmsChanged(rmsdB: Float) {}
+                  override fun onBufferReceived(buffer: ByteArray?) {}
+                  override fun onEndOfSpeech() {}
+                  override fun onPartialResults(partialResults: Bundle?) {}
+                  override fun onEvent(eventType: Int, params: Bundle?) {}
+
+                  override fun onResults(results: Bundle?) {
+                      val heard = results
+                          ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                          ?.firstOrNull()
+                      if (!heard.isNullOrBlank()) processSpeech(heard)
+                      scheduleListen(200)
+                  }
+
+                  override fun onError(error: Int) {
+                      when (error) {
+                          SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> {
+                              ScoobyLog.add("Sem permissão do microfone. Desligando.")
+                              stopSelf()
+                          }
+                          SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> {
+                              recognizer?.destroy()
+                              recognizer = null
+                              scheduleListen(1000)
+                          }
+                          SpeechRecognizer.ERROR_NO_MATCH,
+                          SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> scheduleListen(200)
+                          else -> scheduleListen(1500)
+                      }
+                  }
+              }
+
+              // ---------- Interpretação ----------
+
+              private fun processSpeech(heard: String) {
+                  val lower = heard.lowercase().trim()
+                  val command: String
+
+                  if (awaitingCommand) {
+                      awaitingCommand = false
+                      command = lower
+                  } else {
+                      val match = wakeWord.find(lower) ?: return
+                      command = lower.substring(match.range.last + 1).trim(' ', ',', '.', '!', '?')
+                  }
+
+                  if (command.isEmpty()) {
+                      // Disse só "Scooby": espera o comando na próxima fala.
+                      awaitingCommand = true
+                      handler.postDelayed({ awaitingCommand = false }, 8_000)
+                      speak("Pois não?")
+                      return
+                  }
+
+                  ScoobyLog.add("Você: $command")
+
+                  if (stopCommand.matches(command)) {
+                      stopSelf()
+                      return
+                  }
+                  commands.handle(command)
+              }
+
+              // ---------- Notificação ----------
+
+              private fun createChannel() {
+                  val channel = NotificationChannel(
+                      CHANNEL_ID,
+                      "Scooby",
+                      NotificationManager.IMPORTANCE_LOW
+                  )
+                  getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+              }
+
+              private fun buildNotification(): Notification {
+                  val open = PendingIntent.getActivity(
+                      this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
+                  )
+                  val stop = PendingIntent.getService(
+                      this, 1,
+                      Intent(this, ScoobyService::class.java).setAction(ACTION_STOP),
+                      PendingIntent.FLAG_IMMUTABLE
+                  )
+                  return NotificationCompat.Builder(this, CHANNEL_ID)
+                      .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+                      .setContentTitle("Scooby ligado")
+                      .setContentText("Ouvindo: diga \"Scooby\" e um comando")
+                      .setContentIntent(open)
+                      .addAction(0, "Desligar", stop)
+                      .setOngoing(true)
+                      .build()
+              }
+
+              companion object {
+                  const val ACTION_STOP = "com.roger.scooby.STOP"
+                  private const val CHANNEL_ID = "scooby"
+                  private const val NOTIFICATION_ID = 1
+
+                  @Volatile
+                  var running = false
+              }
+          }
+          SCOOBY_FIM_DO_ARQUIVO
+
+      - name: Instalar o Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Instalar o Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+
+      - name: Compilar o app
+        run: gradle assembleDebug --no-daemon
+
+      - name: Renomear o APK
+        run: cp app/build/outputs/apk/debug/app-debug.apk scooby.apk
+
+      - name: Guardar o APK nos artefatos
+        uses: actions/upload-artifact@v4
+        with:
+          name: scooby-apk
+          path: scooby.apk
+
+      - name: Publicar em Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.1.${{ github.run_number }}
+          name: Scooby ${{ github.run_number }}
+          files: scooby.apk
