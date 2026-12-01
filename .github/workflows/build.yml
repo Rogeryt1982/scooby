@@ -39,18 +39,20 @@ jobs:
           SCOOBY_FIM_DO_ARQUIVO
           cat > build.gradle.kts <<'SCOOBY_FIM_DO_ARQUIVO'
           plugins {
-              id("com.android.application") version "8.5.2" apply false
-              id("org.jetbrains.kotlin.android") version "1.9.24" apply false
+              id("com.android.application") version "8.7.2" apply false
+              id("org.jetbrains.kotlin.android") version "2.1.0" apply false
           }
           SCOOBY_FIM_DO_ARQUIVO
           cat > gradle.properties <<'SCOOBY_FIM_DO_ARQUIVO'
-          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+          org.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8
           android.useAndroidX=true
           android.nonTransitiveRClass=true
           kotlin.code.style=official
           SCOOBY_FIM_DO_ARQUIVO
           mkdir -p app
           cat > app/build.gradle.kts <<'SCOOBY_FIM_DO_ARQUIVO'
+          import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
           plugins {
               id("com.android.application")
               id("org.jetbrains.kotlin.android")
@@ -58,14 +60,14 @@ jobs:
 
           android {
               namespace = "com.roger.scooby"
-              compileSdk = 34
+              compileSdk = 35
 
               defaultConfig {
                   applicationId = "com.roger.scooby"
                   minSdk = 30
                   targetSdk = 34
-                  versionCode = 1
-                  versionName = "0.1"
+                  versionCode = 2
+                  versionName = "0.2"
               }
 
               buildTypes {
@@ -78,15 +80,21 @@ jobs:
                   sourceCompatibility = JavaVersion.VERSION_17
                   targetCompatibility = JavaVersion.VERSION_17
               }
+          }
 
-              kotlinOptions {
-                  jvmTarget = "17"
+          kotlin {
+              compilerOptions {
+                  jvmTarget.set(JvmTarget.JVM_17)
+                  // Aceita bibliotecas compiladas com um Kotlin um pouco mais novo.
+                  freeCompilerArgs.add("-Xskip-metadata-version-check")
               }
           }
 
           dependencies {
               implementation("androidx.core:core-ktx:1.13.1")
               implementation("androidx.appcompat:appcompat:1.7.0")
+              // IA que roda dentro do celular (Google LiteRT-LM)
+              implementation("com.google.ai.edge.litertlm:litertlm-android:latest.release")
           }
           SCOOBY_FIM_DO_ARQUIVO
           mkdir -p app/src/main
@@ -94,6 +102,8 @@ jobs:
           <?xml version="1.0" encoding="utf-8"?>
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+              <uses-permission android:name="android.permission.INTERNET" />
+              <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
               <uses-permission android:name="android.permission.RECORD_AUDIO" />
               <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
               <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
@@ -133,7 +143,8 @@ jobs:
 
                   <activity
                       android:name=".MainActivity"
-                      android:exported="true">
+                      android:exported="true"
+                      android:windowSoftInputMode="adjustResize">
                       <intent-filter>
                           <action android:name="android.intent.action.MAIN" />
                           <category android:name="android.intent.category.LAUNCHER" />
@@ -181,7 +192,7 @@ jobs:
                   android:id="@+id/toggle"
                   android:layout_width="match_parent"
                   android:layout_height="wrap_content"
-                  android:layout_marginTop="16dp" />
+                  android:layout_marginTop="8dp" />
 
               <Button
                   android:id="@+id/overlayButton"
@@ -190,16 +201,48 @@ jobs:
                   android:text="Permitir abrir telas em segundo plano" />
 
               <TextView
+                  android:id="@+id/modelStatus"
                   android:layout_width="match_parent"
                   android:layout_height="wrap_content"
-                  android:layout_marginTop="16dp"
-                  android:text="Exemplos de comando:\n• Scooby, que horas são?\n• Scooby, liga o Bluetooth\n• Scooby, abre o WhatsApp\n• Scooby, manda mensagem para Maria dizendo estou chegando\n• Scooby, desliga (desliga o assistente)"
-                  android:textSize="14sp" />
+                  android:layout_marginTop="12dp"
+                  android:textSize="16sp" />
+
+              <Button
+                  android:id="@+id/downloadButton"
+                  android:layout_width="match_parent"
+                  android:layout_height="wrap_content" />
+
+              <CheckBox
+                  android:id="@+id/webCheck"
+                  android:layout_width="match_parent"
+                  android:layout_height="wrap_content"
+                  android:text="Pesquisar na internet para responder" />
+
+              <LinearLayout
+                  android:layout_width="match_parent"
+                  android:layout_height="wrap_content"
+                  android:orientation="horizontal">
+
+                  <EditText
+                      android:id="@+id/askInput"
+                      android:layout_width="0dp"
+                      android:layout_height="wrap_content"
+                      android:layout_weight="1"
+                      android:hint="Perguntar por texto (teste)"
+                      android:imeOptions="actionSend"
+                      android:inputType="text" />
+
+                  <Button
+                      android:id="@+id/askButton"
+                      android:layout_width="wrap_content"
+                      android:layout_height="wrap_content"
+                      android:text="Enviar" />
+              </LinearLayout>
 
               <ScrollView
                   android:layout_width="match_parent"
                   android:layout_height="0dp"
-                  android:layout_marginTop="16dp"
+                  android:layout_marginTop="12dp"
                   android:layout_weight="1">
 
                   <TextView
@@ -211,143 +254,141 @@ jobs:
           </LinearLayout>
           SCOOBY_FIM_DO_ARQUIVO
           mkdir -p app/src/main/java/com/roger/scooby
-          cat > app/src/main/java/com/roger/scooby/ScoobyLog.kt <<'SCOOBY_FIM_DO_ARQUIVO'
+          cat > app/src/main/java/com/roger/scooby/Brain.kt <<'SCOOBY_FIM_DO_ARQUIVO'
           package com.roger.scooby
 
-          /** Guarda as últimas linhas do que o Scooby ouviu e respondeu, para mostrar na tela. */
-          object ScoobyLog {
-              private val lines = ArrayDeque<String>()
+          import android.content.Context
+          import com.google.ai.edge.litertlm.Backend
+          import com.google.ai.edge.litertlm.Contents
+          import com.google.ai.edge.litertlm.ConversationConfig
+          import com.google.ai.edge.litertlm.Engine
+          import com.google.ai.edge.litertlm.EngineConfig
+          import com.google.ai.edge.litertlm.SamplerConfig
+          import java.text.Normalizer
+          import java.text.SimpleDateFormat
+          import java.util.Date
+          import java.util.Locale
+          import java.util.concurrent.Executors
+          import java.util.concurrent.ScheduledFuture
+          import java.util.concurrent.TimeUnit
 
-              /** A tela se registra aqui para ser avisada quando chegar uma linha nova. */
-              var listener: (() -> Unit)? = null
+          /**
+           * O "cérebro" do Scooby: pesquisa na internet (se ligado) e pede para a IA do celular responder.
+           * Tudo roda numa fila de uma thread só, porque o modelo só atende um pedido por vez.
+           */
+          object Brain {
+              private val worker = Executors.newSingleThreadScheduledExecutor()
+              private var engine: Engine? = null
+              private var releaseTask: ScheduledFuture<*>? = null
 
-              fun add(message: String) {
-                  lines.addLast(message)
-                  while (lines.size > 50) lines.removeFirst()
-                  listener?.invoke()
-              }
+              private val smallTalk = Regex(
+                  "^(oi|ola|e ai|tudo bem|bom dia|boa tarde|boa noite|obrigad[oa]|valeu|" +
+                      "quem e voce|como voce esta|qual e o seu nome|como voce se chama)\\b"
+              )
 
-              fun text(): String = lines.joinToString("\n")
-          }
-          SCOOBY_FIM_DO_ARQUIVO
-          mkdir -p app/src/main/java/com/roger/scooby
-          cat > app/src/main/java/com/roger/scooby/MainActivity.kt <<'SCOOBY_FIM_DO_ARQUIVO'
-          package com.roger.scooby
-
-          import android.Manifest
-          import android.content.Intent
-          import android.content.pm.PackageManager
-          import android.net.Uri
-          import android.os.Build
-          import android.os.Bundle
-          import android.provider.Settings
-          import android.widget.Button
-          import android.widget.TextView
-          import android.widget.Toast
-          import androidx.activity.result.contract.ActivityResultContracts
-          import androidx.appcompat.app.AppCompatActivity
-          import androidx.core.content.ContextCompat
-
-          class MainActivity : AppCompatActivity() {
-
-              private lateinit var status: TextView
-              private lateinit var toggle: Button
-              private lateinit var overlayButton: Button
-              private lateinit var logView: TextView
-
-              private val askPermissions =
-                  registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-                      if (hasPermission(Manifest.permission.RECORD_AUDIO)) {
-                          startScooby()
-                      } else {
-                          Toast.makeText(
-                              this,
-                              "Sem a permissão do microfone o Scooby não consegue ouvir.",
-                              Toast.LENGTH_LONG
-                          ).show()
+              /** Responde em segundo plano. [callback] é chamado numa thread de fundo. */
+              fun answer(context: Context, question: String, useSearch: Boolean, callback: (String) -> Unit) {
+                  val app = context.applicationContext
+                  worker.execute {
+                      val reply = try {
+                          generate(app, question, useSearch)
+                      } catch (e: Throwable) {
+                          ScoobyLog.add("Erro da IA: ${e.javaClass.simpleName}: ${e.message}")
+                          releaseNow()
+                          "Tive um problema com a minha inteligência. O erro está na tela do app."
                       }
-                  }
-
-              override fun onCreate(savedInstanceState: Bundle?) {
-                  super.onCreate(savedInstanceState)
-                  setContentView(R.layout.activity_main)
-
-                  status = findViewById(R.id.status)
-                  toggle = findViewById(R.id.toggle)
-                  overlayButton = findViewById(R.id.overlayButton)
-                  logView = findViewById(R.id.log)
-
-                  toggle.setOnClickListener {
-                      if (ScoobyService.running) {
-                          stopService(Intent(this, ScoobyService::class.java))
-                      } else {
-                          askPermissionsAndStart()
-                      }
-                  }
-
-                  overlayButton.setOnClickListener {
-                      startActivity(
-                          Intent(
-                              Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                              Uri.parse("package:$packageName")
-                          )
-                      )
+                      callback(reply)
                   }
               }
 
-              override fun onStart() {
-                  super.onStart()
-                  ScoobyLog.listener = { refresh() }
-                  refresh()
-              }
+              private fun generate(app: Context, question: String, useSearch: Boolean): String {
+                  if (!ModelStore.ready(app)) {
+                      return "Ainda não baixei a minha inteligência. Abra o app e toque em Baixar IA."
+                  }
 
-              override fun onStop() {
-                  ScoobyLog.listener = null
-                  super.onStop()
-              }
-
-              private fun refresh() {
-                  val on = ScoobyService.running
-                  toggle.text = if (on) "Desligar Scooby" else "Ligar Scooby"
-                  status.text = if (on) {
-                      "Scooby está ouvindo. Diga \"Scooby\" e o comando."
+                  val web = if (useSearch && needsSearch(question)) {
+                      ScoobyLog.add("Pesquisando na internet...")
+                      WebSearch.search(question)
                   } else {
-                      "Scooby está desligado."
+                      ""
                   }
-                  overlayButton.text = if (Settings.canDrawOverlays(this)) {
-                      "Abrir telas em segundo plano: permitido"
-                  } else {
-                      "Permitir abrir telas em segundo plano"
-                  }
-                  logView.text = ScoobyLog.text()
-              }
 
-              private fun askPermissionsAndStart() {
-                  val needed = buildList {
-                      add(Manifest.permission.RECORD_AUDIO)
-                      add(Manifest.permission.SEND_SMS)
-                      add(Manifest.permission.READ_CONTACTS)
-                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                          add(Manifest.permission.BLUETOOTH_CONNECT)
+                  val prompt = buildString {
+                      if (web.isNotBlank()) {
+                          append("Informações da internet:\n")
+                          append(web)
+                          append("\n\n")
                       }
-                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                          add(Manifest.permission.POST_NOTIFICATIONS)
-                      }
-                  }.filter { !hasPermission(it) }
-
-                  if (needed.isEmpty()) {
-                      startScooby()
-                  } else {
-                      askPermissions.launch(needed.toTypedArray())
+                      append("Pergunta: ")
+                      append(question.take(300))
                   }
+
+                  val eng = loadEngine(app)
+                  val config = ConversationConfig(
+                      systemInstruction = Contents.of(systemPrompt()),
+                      samplerConfig = SamplerConfig(topK = 20, topP = 0.9, temperature = 0.6),
+                  )
+                  val raw = eng.createConversation(config).use { it.sendMessage(prompt).toString() }
+                  scheduleRelease()
+                  return clean(raw)
               }
 
-              private fun startScooby() {
-                  ContextCompat.startForegroundService(this, Intent(this, ScoobyService::class.java))
+              private fun loadEngine(app: Context): Engine {
+                  engine?.let { return it }
+                  ScoobyLog.add("Carregando a IA (pode levar alguns segundos)...")
+                  val config = EngineConfig(
+                      modelPath = ModelStore.file(app).path,
+                      backend = Backend.CPU(),
+                      cacheDir = app.cacheDir.path,
+                  )
+                  val eng = Engine(config)
+                  eng.initialize()
+                  engine = eng
+                  return eng
               }
 
-              private fun hasPermission(permission: String) =
-                  ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
+              // Descarrega o modelo da memória depois de 3 minutos sem uso, para poupar RAM e bateria.
+              private fun scheduleRelease() {
+                  releaseTask?.cancel(false)
+                  releaseTask = worker.schedule(Runnable { releaseNow() }, 3, TimeUnit.MINUTES)
+              }
+
+              private fun releaseNow() {
+                  try {
+                      engine?.close()
+                  } catch (_: Throwable) {
+                  }
+                  engine = null
+              }
+
+              private fun systemPrompt(): String {
+                  val now = SimpleDateFormat("EEEE, d 'de' MMMM 'de' yyyy, HH:mm", Locale("pt", "BR")).format(Date())
+                  return "Você é o Scooby, um assistente de voz que mora no celular do Roger. " +
+                      "Responda sempre em português do Brasil, em no máximo duas frases curtas, " +
+                      "sem listas, sem emojis e sem formatação. " +
+                      "Se houver 'Informações da internet', use elas para responder. " +
+                      "Se não souber a resposta, diga que não sabe. Agora é $now."
+              }
+
+              private fun needsSearch(question: String): Boolean {
+                  val plain = normalize(question)
+                  if (smallTalk.containsMatchIn(plain)) return false
+                  return plain.split(" ").count { it.isNotBlank() } >= 3
+              }
+
+              private fun clean(raw: String): String {
+                  var t = raw.replace(Regex("(?s)<think>.*?</think>"), "")
+                  t = t.replace("<think>", "").replace("</think>", "")
+                  t = t.replace(Regex("[*#`]"), "").replace(Regex("\\s+"), " ").trim()
+                  if (t.length > 500) t = t.take(500)
+                  return t.ifBlank { "Não consegui pensar em uma resposta." }
+              }
+
+              private fun normalize(text: String): String =
+                  Normalizer.normalize(text, Normalizer.Form.NFD)
+                      .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
+                      .lowercase()
+                      .trim()
           }
           SCOOBY_FIM_DO_ARQUIVO
           mkdir -p app/src/main/java/com/roger/scooby
@@ -384,16 +425,31 @@ jobs:
               )
               private val openApp = Regex("^(abre|abra|abrir)\\b")
 
-              fun handle(command: String) {
+              private val bluetoothVerb = Regex("\\b(liga|ligar|desliga|desligar|ativa|ativar|desativa|desativar|conecta|conectar)\\b")
+
+              /** Devolve true se era um comando do celular. Se devolver false, a IA responde. */
+              fun handle(command: String): Boolean {
                   val lower = command.lowercase().trim()
                   val plain = normalize(lower)
 
-                  when {
-                      plain.contains("bluetooth") -> handleBluetooth(plain)
-                      smsVerb.containsMatchIn(plain) -> handleSms(lower)
-                      openApp.containsMatchIn(plain) -> handleOpenApp(plain)
-                      plain.contains("que horas") -> handleTime()
-                      else -> say("Não entendi o comando.")
+                  return when {
+                      plain.contains("bluetooth") && bluetoothVerb.containsMatchIn(plain) -> {
+                          handleBluetooth(plain)
+                          true
+                      }
+                      smsVerb.containsMatchIn(plain) -> {
+                          handleSms(lower)
+                          true
+                      }
+                      openApp.containsMatchIn(plain) -> {
+                          handleOpenApp(plain)
+                          true
+                      }
+                      plain.contains("que horas") -> {
+                          handleTime()
+                          true
+                      }
+                      else -> false
                   }
               }
 
@@ -561,6 +617,343 @@ jobs:
           }
           SCOOBY_FIM_DO_ARQUIVO
           mkdir -p app/src/main/java/com/roger/scooby
+          cat > app/src/main/java/com/roger/scooby/MainActivity.kt <<'SCOOBY_FIM_DO_ARQUIVO'
+          package com.roger.scooby
+
+          import android.Manifest
+          import android.content.Intent
+          import android.content.pm.PackageManager
+          import android.net.Uri
+          import android.os.Build
+          import android.os.Bundle
+          import android.provider.Settings
+          import android.view.inputmethod.EditorInfo
+          import android.widget.Button
+          import android.widget.CheckBox
+          import android.widget.EditText
+          import android.widget.TextView
+          import android.widget.Toast
+          import androidx.activity.result.contract.ActivityResultContracts
+          import androidx.appcompat.app.AppCompatActivity
+          import androidx.core.content.ContextCompat
+
+          class MainActivity : AppCompatActivity() {
+
+              private lateinit var status: TextView
+              private lateinit var toggle: Button
+              private lateinit var overlayButton: Button
+              private lateinit var modelStatus: TextView
+              private lateinit var downloadButton: Button
+              private lateinit var webCheck: CheckBox
+              private lateinit var askInput: EditText
+              private lateinit var askButton: Button
+              private lateinit var logView: TextView
+
+              private val prefs by lazy { getSharedPreferences("scooby", MODE_PRIVATE) }
+
+              private val askPermissions =
+                  registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+                      if (hasPermission(Manifest.permission.RECORD_AUDIO)) {
+                          startScooby()
+                      } else {
+                          Toast.makeText(
+                              this,
+                              "Sem a permissão do microfone o Scooby não consegue ouvir.",
+                              Toast.LENGTH_LONG
+                          ).show()
+                      }
+                  }
+
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  setContentView(R.layout.activity_main)
+
+                  status = findViewById(R.id.status)
+                  toggle = findViewById(R.id.toggle)
+                  overlayButton = findViewById(R.id.overlayButton)
+                  modelStatus = findViewById(R.id.modelStatus)
+                  downloadButton = findViewById(R.id.downloadButton)
+                  webCheck = findViewById(R.id.webCheck)
+                  askInput = findViewById(R.id.askInput)
+                  askButton = findViewById(R.id.askButton)
+                  logView = findViewById(R.id.log)
+
+                  toggle.setOnClickListener {
+                      if (ScoobyService.running) {
+                          stopService(Intent(this, ScoobyService::class.java))
+                      } else {
+                          askPermissionsAndStart()
+                      }
+                  }
+
+                  overlayButton.setOnClickListener {
+                      startActivity(
+                          Intent(
+                              Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                              Uri.parse("package:$packageName")
+                          )
+                      )
+                  }
+
+                  downloadButton.setOnClickListener {
+                      ModelStore.download(this)
+                  }
+
+                  webCheck.isChecked = prefs.getBoolean("web", true)
+                  webCheck.setOnCheckedChangeListener { _, checked ->
+                      prefs.edit().putBoolean("web", checked).apply()
+                  }
+
+                  askButton.setOnClickListener { sendTypedQuestion() }
+                  askInput.setOnEditorActionListener { _, actionId, _ ->
+                      if (actionId == EditorInfo.IME_ACTION_SEND) {
+                          sendTypedQuestion()
+                          true
+                      } else {
+                          false
+                      }
+                  }
+              }
+
+              override fun onStart() {
+                  super.onStart()
+                  ScoobyLog.listener = { runOnUiThread { refresh() } }
+                  ModelStore.onChange = { runOnUiThread { refresh() } }
+                  refresh()
+              }
+
+              override fun onStop() {
+                  ScoobyLog.listener = null
+                  ModelStore.onChange = null
+                  super.onStop()
+              }
+
+              private fun sendTypedQuestion() {
+                  val question = askInput.text.toString().trim()
+                  if (question.isEmpty()) return
+                  askInput.setText("")
+                  ScoobyLog.add("Você: $question")
+                  ScoobyLog.add("Pensando...")
+                  Brain.answer(applicationContext, question, webCheck.isChecked) { reply ->
+                      ScoobyLog.add("Scooby: $reply")
+                  }
+              }
+
+              private fun refresh() {
+                  val on = ScoobyService.running
+                  toggle.text = if (on) "Desligar Scooby" else "Ligar Scooby"
+                  status.text = if (on) {
+                      "Scooby está ouvindo. Diga \"Scooby\" e o comando."
+                  } else {
+                      "Scooby está desligado."
+                  }
+                  overlayButton.text = if (Settings.canDrawOverlays(this)) {
+                      "Abrir telas em segundo plano: permitido"
+                  } else {
+                      "Permitir abrir telas em segundo plano"
+                  }
+
+                  val ready = ModelStore.ready(this)
+                  val err = ModelStore.error
+                  modelStatus.text = when {
+                      ModelStore.downloading -> {
+                          val pct = if (ModelStore.progress in 0..100) " (${ModelStore.progress}%)" else ""
+                          "IA: baixando... ${ModelStore.downloadedMb} MB$pct. Deixe o app aberto."
+                      }
+                      ready -> "IA: pronta, roda dentro do celular."
+                      err != null -> "IA: erro no download: $err"
+                      else -> "IA: ainda não baixada."
+                  }
+                  downloadButton.isEnabled = !ModelStore.downloading && !ready
+                  downloadButton.text = when {
+                      ready -> "IA instalada"
+                      ModelStore.downloading -> "Baixando..."
+                      err != null || ModelStore.hasPartial(this) -> "Continuar o download da IA"
+                      else -> "Baixar IA (cerca de 330 MB, use o Wi-Fi)"
+                  }
+
+                  logView.text = ScoobyLog.text()
+              }
+
+              private fun askPermissionsAndStart() {
+                  val needed = buildList {
+                      add(Manifest.permission.RECORD_AUDIO)
+                      add(Manifest.permission.SEND_SMS)
+                      add(Manifest.permission.READ_CONTACTS)
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                          add(Manifest.permission.BLUETOOTH_CONNECT)
+                      }
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                          add(Manifest.permission.POST_NOTIFICATIONS)
+                      }
+                  }.filter { !hasPermission(it) }
+
+                  if (needed.isEmpty()) {
+                      startScooby()
+                  } else {
+                      askPermissions.launch(needed.toTypedArray())
+                  }
+              }
+
+              private fun startScooby() {
+                  ContextCompat.startForegroundService(this, Intent(this, ScoobyService::class.java))
+              }
+
+              private fun hasPermission(permission: String) =
+                  ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
+          }
+          SCOOBY_FIM_DO_ARQUIVO
+          mkdir -p app/src/main/java/com/roger/scooby
+          cat > app/src/main/java/com/roger/scooby/ModelStore.kt <<'SCOOBY_FIM_DO_ARQUIVO'
+          package com.roger.scooby
+
+          import android.content.Context
+          import java.io.File
+          import java.io.FileOutputStream
+          import java.net.HttpURLConnection
+          import java.net.URL
+
+          /** Baixa e guarda o modelo de IA (arquivo de uns 330 MB) dentro do celular. */
+          object ModelStore {
+              // Qwen3 0.6B (licença Apache 2.0), versão sem "pensar em voz alta", em formato LiteRT-LM.
+              const val MODEL_URL =
+                  "https://huggingface.co/litert-community/Qwen3-0.6B-int4/resolve/main/" +
+                      "qwen3_0.6b_nothink_q4_block32_ekv1280.litertlm"
+
+              // Abaixo disso o arquivo certamente está incompleto ou é uma página de erro.
+              private const val MIN_SIZE = 100_000_000L
+
+              @Volatile var downloading = false
+              @Volatile var downloadedMb = 0L
+              @Volatile var progress = -1
+              @Volatile var error: String? = null
+
+              @Volatile
+              var onChange: (() -> Unit)? = null
+
+              fun file(context: Context) = File(context.filesDir, "scooby-modelo.litertlm")
+
+              private fun partFile(context: Context) = File(context.filesDir, "scooby-modelo.part")
+
+              fun ready(context: Context): Boolean {
+                  val f = file(context)
+                  return f.exists() && f.length() > MIN_SIZE
+              }
+
+              fun hasPartial(context: Context) = partFile(context).exists()
+
+              fun download(context: Context) {
+                  if (downloading) return
+                  downloading = true
+                  error = null
+                  progress = -1
+                  notifyChange()
+
+                  val app = context.applicationContext
+                  Thread {
+                      try {
+                          fetch(app)
+                      } catch (e: Exception) {
+                          error = e.message ?: e.javaClass.simpleName
+                      } finally {
+                          downloading = false
+                          notifyChange()
+                      }
+                  }.start()
+              }
+
+              private fun fetch(app: Context) {
+                  val part = partFile(app)
+                  val target = file(app)
+                  val have = if (part.exists()) part.length() else 0L
+
+                  val conn = URL(MODEL_URL).openConnection() as HttpURLConnection
+                  conn.connectTimeout = 20_000
+                  conn.readTimeout = 30_000
+                  conn.setRequestProperty("User-Agent", "Scooby/0.2")
+                  if (have > 0) conn.setRequestProperty("Range", "bytes=$have-")
+
+                  try {
+                      val code = conn.responseCode
+                      if (code == 416 && have > MIN_SIZE) {
+                          // O arquivo parcial já estava completo.
+                          part.renameTo(target)
+                          return
+                      }
+                      if (code != 200 && code != 206) {
+                          throw IllegalStateException("O servidor respondeu erro $code ao baixar o modelo")
+                      }
+
+                      val append = code == 206 && have > 0
+                      val start = if (append) have else 0L
+                      val length = conn.contentLengthLong
+                      val total = if (length > 0) start + length else -1L
+
+                      var done = start
+                      val buffer = ByteArray(64 * 1024)
+                      var lastReport = 0L
+
+                      conn.inputStream.use { input ->
+                          FileOutputStream(part, append).use { out ->
+                              while (true) {
+                                  val n = input.read(buffer)
+                                  if (n < 0) break
+                                  out.write(buffer, 0, n)
+                                  done += n
+                                  if (done - lastReport >= 1_000_000) {
+                                      lastReport = done
+                                      downloadedMb = done / 1_000_000
+                                      progress = if (total > 0) (done * 100 / total).toInt() else -1
+                                      notifyChange()
+                                  }
+                              }
+                          }
+                      }
+                  } finally {
+                      conn.disconnect()
+                  }
+
+                  if (part.length() < MIN_SIZE) {
+                      part.delete()
+                      throw IllegalStateException("O download veio incompleto. Tente de novo.")
+                  }
+                  if (target.exists()) target.delete()
+                  if (!part.renameTo(target)) {
+                      throw IllegalStateException("Não consegui salvar o modelo no celular.")
+                  }
+                  downloadedMb = target.length() / 1_000_000
+                  progress = 100
+              }
+
+              private fun notifyChange() {
+                  onChange?.invoke()
+              }
+          }
+          SCOOBY_FIM_DO_ARQUIVO
+          mkdir -p app/src/main/java/com/roger/scooby
+          cat > app/src/main/java/com/roger/scooby/ScoobyLog.kt <<'SCOOBY_FIM_DO_ARQUIVO'
+          package com.roger.scooby
+
+          /** Guarda as últimas linhas do que o Scooby ouviu e respondeu, para mostrar na tela. */
+          object ScoobyLog {
+              private val lines = ArrayDeque<String>()
+
+              /** A tela se registra aqui para ser avisada quando chegar uma linha nova (pode vir de qualquer thread). */
+              @Volatile
+              var listener: (() -> Unit)? = null
+
+              fun add(message: String) {
+                  synchronized(lines) {
+                      lines.addLast(message)
+                      while (lines.size > 60) lines.removeFirst()
+                  }
+                  listener?.invoke()
+              }
+
+              fun text(): String = synchronized(lines) { lines.joinToString("\n") }
+          }
+          SCOOBY_FIM_DO_ARQUIVO
+          mkdir -p app/src/main/java/com/roger/scooby
           cat > app/src/main/java/com/roger/scooby/ScoobyService.kt <<'SCOOBY_FIM_DO_ARQUIVO'
           package com.roger.scooby
 
@@ -586,7 +979,8 @@ jobs:
 
           /**
            * Serviço que fica sempre ligado (com a notificação fixa), ouvindo o microfone.
-           * Quando escuta "Scooby", executa o comando que vem depois.
+           * Quando escuta "Scooby", executa o comando que vem depois. Se não for um comando
+           * do celular, pergunta para a IA.
            */
           class ScoobyService : Service() {
 
@@ -675,7 +1069,7 @@ jobs:
                   speaking = true
                   recognizer?.cancel()
                   handler.removeCallbacks(speakWatchdog)
-                  handler.postDelayed(speakWatchdog, 20_000)
+                  handler.postDelayed(speakWatchdog, 30_000)
                   tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "scooby")
               }
 
@@ -783,7 +1177,18 @@ jobs:
                       stopSelf()
                       return
                   }
-                  commands.handle(command)
+                  if (!commands.handle(command)) {
+                      askBrain(command)
+                  }
+              }
+
+              /** Não era um comando do celular: a IA pesquisa (se ligado) e responde. */
+              private fun askBrain(question: String) {
+                  ScoobyLog.add("Pensando...")
+                  val web = getSharedPreferences("scooby", MODE_PRIVATE).getBoolean("web", true)
+                  Brain.answer(applicationContext, question, web) { reply ->
+                      handler.post { if (running) speak(reply) }
+                  }
               }
 
               // ---------- Notificação ----------
@@ -826,6 +1231,92 @@ jobs:
               }
           }
           SCOOBY_FIM_DO_ARQUIVO
+          mkdir -p app/src/main/java/com/roger/scooby
+          cat > app/src/main/java/com/roger/scooby/WebSearch.kt <<'SCOOBY_FIM_DO_ARQUIVO'
+          package com.roger.scooby
+
+          import android.text.Html
+          import org.json.JSONObject
+          import java.net.HttpURLConnection
+          import java.net.URL
+          import java.net.URLEncoder
+
+          /**
+           * Pesquisa na internet sem precisar de chave: tenta o DuckDuckGo e, se não vier nada,
+           * usa a Wikipédia em português. Devolve um texto curto para a IA ler.
+           */
+          object WebSearch {
+              private const val BROWSER_UA =
+                  "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) " +
+                      "Chrome/124.0 Mobile Safari/537.36"
+              private const val APP_UA = "Scooby/0.2 (assistente pessoal de voz)"
+
+              fun search(query: String): String {
+                  val fromDuck = try {
+                      duckDuckGo(query)
+                  } catch (e: Exception) {
+                      ""
+                  }
+                  if (fromDuck.isNotBlank()) return fromDuck.take(1000)
+
+                  val fromWiki = try {
+                      wikipedia(query)
+                  } catch (e: Exception) {
+                      ""
+                  }
+                  return fromWiki.take(1000)
+              }
+
+              private fun duckDuckGo(query: String): String {
+                  val q = URLEncoder.encode(query, "UTF-8")
+                  val html = get("https://html.duckduckgo.com/html/?q=$q&kl=br-pt", BROWSER_UA)
+                  val snippet = Regex(
+                      "<a[^>]*class=\"result__snippet\"[^>]*>(.*?)</a>",
+                      RegexOption.DOT_MATCHES_ALL
+                  )
+                  return snippet.findAll(html)
+                      .map { clean(it.groupValues[1]) }
+                      .filter { it.length > 20 }
+                      .take(3)
+                      .joinToString("\n") { "- " + it.take(300) }
+              }
+
+              private fun wikipedia(query: String): String {
+                  val q = URLEncoder.encode(query, "UTF-8")
+                  val url = "https://pt.wikipedia.org/w/api.php?action=query&generator=search" +
+                      "&gsrsearch=$q&gsrlimit=2&prop=extracts&exintro=1&explaintext=1&exchars=400" +
+                      "&redirects=1&format=json"
+                  val json = JSONObject(get(url, APP_UA))
+                  val pages = json.optJSONObject("query")?.optJSONObject("pages") ?: return ""
+                  val list = pages.keys().asSequence()
+                      .map { pages.getJSONObject(it) }
+                      .sortedBy { it.optInt("index", 99) }
+                      .toList()
+                  return list.take(2).joinToString("\n") {
+                      "- " + it.optString("title") + ": " + it.optString("extract").replace(Regex("\\s+"), " ").take(350)
+                  }.trim()
+              }
+
+              private fun clean(raw: String): String =
+                  Html.fromHtml(raw, Html.FROM_HTML_MODE_LEGACY).toString()
+                      .replace(Regex("\\s+"), " ")
+                      .trim()
+
+              private fun get(url: String, userAgent: String): String {
+                  val conn = URL(url).openConnection() as HttpURLConnection
+                  conn.connectTimeout = 8_000
+                  conn.readTimeout = 10_000
+                  conn.setRequestProperty("User-Agent", userAgent)
+                  conn.setRequestProperty("Accept-Language", "pt-BR,pt;q=0.9")
+                  try {
+                      if (conn.responseCode !in 200..299) return ""
+                      return conn.inputStream.bufferedReader().use { it.readText() }.take(400_000)
+                  } finally {
+                      conn.disconnect()
+                  }
+              }
+          }
+          SCOOBY_FIM_DO_ARQUIVO
 
       - name: Instalar o Java 17
         uses: actions/setup-java@v4
@@ -836,7 +1327,7 @@ jobs:
       - name: Instalar o Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: "8.7"
+          gradle-version: "8.10.2"
 
       - name: Compilar o app
         run: gradle assembleDebug --no-daemon
@@ -853,6 +1344,6 @@ jobs:
       - name: Publicar em Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.1.${{ github.run_number }}
-          name: Scooby ${{ github.run_number }}
+          tag_name: v0.2.${{ github.run_number }}
+          name: Scooby 0.2 (${{ github.run_number }})
           files: scooby.apk
