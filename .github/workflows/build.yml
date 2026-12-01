@@ -39,8 +39,7 @@ jobs:
           SCOOBY_FIM_DO_ARQUIVO
           cat > build.gradle.kts <<'SCOOBY_FIM_DO_ARQUIVO'
           plugins {
-              id("com.android.application") version "8.7.2" apply false
-              id("org.jetbrains.kotlin.android") version "2.1.0" apply false
+              id("com.android.application") version "9.2.0" apply false
           }
           SCOOBY_FIM_DO_ARQUIVO
           cat > gradle.properties <<'SCOOBY_FIM_DO_ARQUIVO'
@@ -51,23 +50,20 @@ jobs:
           SCOOBY_FIM_DO_ARQUIVO
           mkdir -p app
           cat > app/build.gradle.kts <<'SCOOBY_FIM_DO_ARQUIVO'
-          import org.jetbrains.kotlin.gradle.dsl.JvmTarget
-
           plugins {
               id("com.android.application")
-              id("org.jetbrains.kotlin.android")
           }
 
           android {
               namespace = "com.roger.scooby"
-              compileSdk = 35
+              compileSdk = 36
 
               defaultConfig {
                   applicationId = "com.roger.scooby"
                   minSdk = 30
                   targetSdk = 34
-                  versionCode = 2
-                  versionName = "0.2"
+                  versionCode = 3
+                  versionName = "0.2.1"
               }
 
               buildTypes {
@@ -79,14 +75,6 @@ jobs:
               compileOptions {
                   sourceCompatibility = JavaVersion.VERSION_17
                   targetCompatibility = JavaVersion.VERSION_17
-              }
-          }
-
-          kotlin {
-              compilerOptions {
-                  jvmTarget.set(JvmTarget.JVM_17)
-                  // Aceita bibliotecas compiladas com um Kotlin um pouco mais novo.
-                  freeCompilerArgs.add("-Xskip-metadata-version-check")
               }
           }
 
@@ -1327,7 +1315,7 @@ jobs:
       - name: Instalar o Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: "8.10.2"
+          gradle-version: "9.4.1"
 
       - name: Compilar o app
         run: gradle assembleDebug --no-daemon
@@ -1344,6 +1332,6 @@ jobs:
       - name: Publicar em Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.2.${{ github.run_number }}
-          name: Scooby 0.2 (${{ github.run_number }})
+          tag_name: v0.2.1.${{ github.run_number }}
+          name: Scooby 0.2.1 (${{ github.run_number }})
           files: scooby.apk
